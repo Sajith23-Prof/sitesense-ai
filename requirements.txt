@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+sqlmodel
+streamlit
+requests
+python-dotenv
+pandas
+langchain
+langchain-groq
+groq
