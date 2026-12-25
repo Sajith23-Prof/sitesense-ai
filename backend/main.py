@@ -1,0 +1,137 @@
+"""SiteSense AI - backend API (FastAPI).
+
+Run from the sitesense-ai folder:
+    uvicorn backend.main:app --reload
+Then open http://127.0.0.1:8000/docs
+"""
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from typing import Annotated, Optional
+
+from fastapi import Depends, FastAPI, HTTPException
+from sqlmodel import Session, SQLModel, select
+
+from backend import services
+from backend.database import create_db, get_session
+from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
+                            WBSElement)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_db()                     # make sure tables exist when the server starts
+    yield
+
+
+app = FastAPI(title="SiteSense AI API", version="0.1",
+              description="Construction resource management with AI, connected to SAP S/4HANA",
+              lifespan=lifespan)
+
+SessionDep = Annotated[Session, Depends(get_session)]   # "give me a database session"
+
+
+# ---------- request bodies (what the client sends) ----------
+class RequestCreate(SQLModel):
+    project_code: str
+    wbs_code: str
+    resource_type: str = "Equipment"        # Equipment / Material / Manpower
+    resource_name: str                      # e.g. "Excavator"
+    quantity: float = 1
+    unit: str = "EA"
+    start_date: date
+    end_date: date
+    requested_by: str
+
+
+class AdvanceBody(SQLModel):
+    equipment_code: Optional[str] = None    # needed when reserving equipment
+    note: str = ""
+
+
+# ---------- health ----------
+@app.get("/")
+def home():
+    return {"app": "SiteSense AI", "status": "running", "docs": "/docs"}
+
+
+# ---------- projects & WBS ----------
+@app.get("/projects", response_model=list[Project])
+def list_projects(session: SessionDep):
+    return session.exec(select(Project)).all()
+
+
+@app.get("/projects/{project_code}/wbs", response_model=list[WBSElement])
+def list_wbs(project_code: str, session: SessionDep):
+    return session.exec(select(WBSElement).where(WBSElement.project_code == project_code)).all()
+
+
+# ---------- equipment ----------
+@app.get("/equipment", response_model=list[Equipment])
+def list_equipment(session: SessionDep):
+    return session.exec(select(Equipment).order_by(Equipment.code)).all()
+
+
+# ---------- resource requests ----------
+@app.get("/requests", response_model=list[ResourceRequest])
+def list_requests(session: SessionDep, status: Optional[str] = None, project_code: Optional[str] = None):
+    query = select(ResourceRequest)
+    if status:
+        query = query.where(ResourceRequest.status == status)
+    if project_code:
+        query = query.where(ResourceRequest.project_code == project_code)
+    return session.exec(query.order_by(ResourceRequest.id.desc())).all()
+
+
+@app.get("/requests/{request_id}")
+def get_request(request_id: int, session: SessionDep):
+    req = session.get(ResourceRequest, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    events = session.exec(select(RequestEvent).where(RequestEvent.request_id == request_id)
+                          .order_by(RequestEvent.id)).all()
+    return {"request": req, "events": events}
+
+
+@app.post("/requests", status_code=201)
+def create_request(body: RequestCreate, session: SessionDep):
+    if not session.get(WBSElement, body.wbs_code):
+        raise HTTPException(status_code=400, detail=f"Unknown WBS element {body.wbs_code}")
+    if body.end_date < body.start_date:
+        raise HTTPException(status_code=400, detail="end_date must be after start_date")
+    req, options = services.create_request(session, ResourceRequest(**body.model_dump()))
+    return {"request": req, "available_equipment": options}
+
+
+@app.get("/requests/{request_id}/availability", response_model=list[Equipment])
+def availability(request_id: int, session: SessionDep):
+    req = session.get(ResourceRequest, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return services.find_available_equipment(session, req)
+
+
+@app.post("/requests/{request_id}/advance")
+def advance(request_id: int, body: AdvanceBody, session: SessionDep):
+    req = session.get(ResourceRequest, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    try:
+        req = services.advance_request(session, req, body.equipment_code, body.note)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return req
+
+
+# ---------- daily logs & alerts ----------
+@app.get("/logs", response_model=list[DailyLog])
+def list_logs(session: SessionDep, equipment_code: Optional[str] = None, days: int = 14):
+    query = select(DailyLog).where(DailyLog.log_date >= date.today() - timedelta(days=days))
+    if equipment_code:
+        query = query.where(DailyLog.equipment_code == equipment_code)
+    return session.exec(query.order_by(DailyLog.log_date.desc())).all()
+
+
+@app.get("/alerts", response_model=list[Alert])
+def list_alerts(session: SessionDep, status: str = "OPEN"):
+    return session.exec(select(Alert).where(Alert.status == status)
+                        .order_by(Alert.created_at.desc())).all()

@@ -3,10 +3,15 @@
 Each class = one table. Each attribute = one column.
 SQLModel = SQLAlchemy (database) + Pydantic (validation), by the FastAPI author.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlmodel import Field, SQLModel
+
+
+def utc_now() -> datetime:
+    """Current time in UTC (with time zone), required by new SQLModel versions."""
+    return datetime.now(timezone.utc)
 
 
 # 1. Projects (in real life: copied from SAP S/4HANA)
@@ -58,7 +63,7 @@ class ResourceRequest(SQLModel, table=True):
     status: str = "REQUESTED"                    # our 7-step flow
     equipment_code: Optional[str] = Field(default=None, foreign_key="equipment.code")
     s4_reference: Optional[str] = None           # SAP document number, e.g. purchase requisition
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 # 5. Request events = history/timeline of each request
@@ -69,7 +74,7 @@ class RequestEvent(SQLModel, table=True):
     request_id: int = Field(foreign_key="resource_requests.id")
     step: str                                    # e.g. "RESERVED"
     detail: str = ""
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 # 6. Daily logs = what happened on site each day (fuel for all AI features)
@@ -88,7 +93,7 @@ class DailyLog(SQLModel, table=True):
     source: str = "MANUAL"                       # MANUAL / VOICE / TEXT
     language: str = "English"                    # language of the original report
     raw_text: str = ""                           # original words (proof for claims)
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 # 7. Alerts = AI warnings and suggestions (makes the app proactive)
@@ -106,4 +111,4 @@ class Alert(SQLModel, table=True):
     deadline: Optional[date] = None              # e.g. claim notice deadline
     evidence: str = ""                           # log IDs / facts that support the alert
     status: str = "OPEN"                         # OPEN / ACCEPTED / DISMISSED
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=utc_now)
