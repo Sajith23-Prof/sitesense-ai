@@ -16,6 +16,8 @@ from backend.database import create_db, get_session
 from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
                             WBSElement)
 
+from backend import services
+from backend.ai import predict
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -135,3 +137,18 @@ def list_logs(session: SessionDep, equipment_code: Optional[str] = None, days: i
 def list_alerts(session: SessionDep, status: str = "OPEN"):
     return session.exec(select(Alert).where(Alert.status == status)
                         .order_by(Alert.created_at.desc())).all()
+
+
+
+# ---------- AI: Predict (idle detective) ----------
+@app.get("/ai/utilisation")
+def utilisation(session: SessionDep, days: int = 7):
+    """Idle % and idle cost per machine (calculated, no AI)."""
+    return predict.machine_utilisation(session, days)
+
+
+@app.post("/ai/predict/run")
+def run_predict(session: SessionDep):
+    """Scan all machines, find idle ones, suggest moves, save alerts."""
+    alerts = predict.run_predict(session)
+    return {"alerts_created": len(alerts), "alerts": alerts}
