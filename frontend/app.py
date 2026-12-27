@@ -16,6 +16,8 @@ with st.sidebar:
 
 pages = [
     st.Page("views/dashboard.py", title="Dashboard", icon="🏠", default=True),
+    st.Page("views/request_flow.py", title="Resource requests", icon="📋"),
+    st.Page("views/speak_page.py", title="Speak (voice log)", icon="🎙️"),
 ]
 st.navigation(pages).run()
 

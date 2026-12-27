@@ -3,9 +3,10 @@
 Step 1 (Python, exact): calculate idle % and idle cost for every machine.
 Step 2 (Python, exact): find another site that needs the same machine type,
                         and check the move is worth it AFTER transport cost.
-Step 3 (AI): write a short, clear message for the project manager.
+Step 3 (Python, rules): decide the recommended action.
+Step 4 (AI): write a short, clear message for the project manager.
 
-Numbers are calculated by Python, NOT by the AI, so the AI can't invent figures.
+Numbers AND decisions come from Python. The AI only writes the words.
 """
 import json
 from datetime import date, timedelta
@@ -30,9 +31,15 @@ MOVE_COST_AED = {
     "Tower crane": 60000,       # dismantle + transport + erect + safety inspection
 }
 
+# Words that suggest the client/consultant caused the wait
+CLIENT_WORDS = ["client", "consultant", "engineer", "drawing", "approval", "instruction"]
+
 SYSTEM_PROMPT = """You are a construction operations assistant writing to a project manager in the UAE.
 Write 2-3 short sentences. Use ONLY the facts given. Never change or invent numbers.
-Say what is happening, why it matters (money), and the recommended action."""
+Say what is happening, why it matters (money), and the recommended action.
+If the facts include "recommended_action", your recommendation MUST be exactly that action, in your own words.
+Do not add any other action (for example, never suggest moving or reallocating a machine unless
+the facts include a net saving for that move)."""
 
 
 def machine_utilisation(session: Session, days: int = LOOKBACK_DAYS) -> list[dict]:
@@ -78,6 +85,18 @@ def find_reallocation(session: Session, machine: Equipment, current_project: str
                         .where(ResourceRequest.project_code != current_project)
                         .where(ResourceRequest.status.in_(["REQUESTED", "AVAILABILITY_CHECKED"]))
                         .where(ResourceRequest.equipment_code.is_(None))).first()
+
+
+def recommended_action(u: dict) -> str:
+    """Business rule (Python, not AI): what should the manager do about an idle machine?"""
+    reason = u["main_idle_reason"].lower()
+    if any(word in reason for word in CLIENT_WORDS):
+        return ("Possible client-caused delay: ask the claim team to review it (see the claim alert). "
+                "Keep the machine on site; moving it would not pay back.")
+    move_cost = MOVE_COST_AED.get(u["type"], 5000) * MOVES_PER_REALLOCATION
+    if move_cost > u["idle_cost_aed"] * 4:
+        return f"Fix the cause on site; moving this machine costs about {move_cost:,} AED, so it should stay."
+    return "Check the cause with the site team and plan work to use the machine fully."
 
 
 def write_message(facts: dict, fallback: str) -> str:
@@ -131,18 +150,19 @@ def run_predict(session: Session) -> list[Alert]:
                                        f"rental avoided {rental_avoided:,} - transport {move_cost:,} = {saving:,} AED")
 
         if alert is None:
-            # No worthwhile move: report the idle cost only
-            facts = u
+            # No worthwhile move: report the idle cost, with an action decided by Python
+            action = recommended_action(u)
+            facts = {**u, "recommended_action": action}
             fallback = (f"{machine.code} was idle {u['idle_pct']}% in the last {LOOKBACK_DAYS} days, "
                         f"costing about {u['idle_cost_aed']:,} AED. Main reason: "
-                        f"{u['main_idle_reason'] or 'not recorded'}. Check with the site team.")
+                        f"{u['main_idle_reason'] or 'not recorded'}. {action}")
             alert = Alert(type="IDLE_COST", severity="HIGH" if u["idle_pct"] >= 40 else "MEDIUM",
                           title=f"{machine.code} idle {u['idle_pct']}% this week",
                           message=write_message(facts, fallback),
                           project_code=u["project_code"], equipment_code=machine.code,
                           estimated_impact_aed=u["idle_cost_aed"],
                           evidence=f"Idle {u['hours_idle']}h over {u['days_logged']} days; "
-                                   f"reason: {u['main_idle_reason']}")
+                                   f"reason: {u['main_idle_reason']}; action rule: {action}")
 
         session.add(alert)
         new_alerts.append(alert)
