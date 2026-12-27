@@ -101,7 +101,7 @@ class Alert(SQLModel, table=True):
     __tablename__ = "alerts"
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    type: str                                    # IDLE_COST / REALLOCATION / CLAIM_RISK
+    type: str                                    # IDLE_COST / REALLOCATION / CLAIM_RISK / SUPPLIER_DELAY
     severity: str = "MEDIUM"                     # LOW / MEDIUM / HIGH
     title: str
     message: str
@@ -110,5 +110,6 @@ class Alert(SQLModel, table=True):
     estimated_impact_aed: Optional[float] = None # money saved or at risk
     deadline: Optional[date] = None              # e.g. claim notice deadline
     evidence: str = ""                           # log IDs / facts that support the alert
+    draft_notice: str = ""                       # Protect: draft notice letter for the QS to review
     status: str = "OPEN"                         # OPEN / ACCEPTED / DISMISSED
     created_at: datetime = Field(default_factory=utc_now)

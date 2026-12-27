@@ -12,12 +12,11 @@ from fastapi import Depends, FastAPI, HTTPException
 from sqlmodel import Session, SQLModel, select
 
 from backend import services
+from backend.ai import predict, protect
 from backend.database import create_db, get_session
 from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
                             WBSElement)
 
-from backend import services
-from backend.ai import predict
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -139,7 +138,6 @@ def list_alerts(session: SessionDep, status: str = "OPEN"):
                         .order_by(Alert.created_at.desc())).all()
 
 
-
 # ---------- AI: Predict (idle detective) ----------
 @app.get("/ai/utilisation")
 def utilisation(session: SessionDep, days: int = 7):
@@ -152,3 +150,19 @@ def run_predict(session: SessionDep):
     """Scan all machines, find idle ones, suggest moves, save alerts."""
     alerts = predict.run_predict(session)
     return {"alerts_created": len(alerts), "alerts": alerts}
+
+
+# ---------- AI: Protect (claim and delay early-warning) ----------
+@app.post("/ai/protect/run")
+def run_protect(session: SessionDep):
+    """Find delays, decide who caused them, warn about claim deadlines, draft notices."""
+    alerts = protect.run_protect(session)
+    return {"alerts_created": len(alerts), "alerts": alerts}
+
+
+@app.get("/alerts/{alert_id}", response_model=Alert)
+def get_alert(alert_id: int, session: SessionDep):
+    alert = session.get(Alert, alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return alert
