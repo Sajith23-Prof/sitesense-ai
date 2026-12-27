@@ -8,11 +8,11 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Annotated, Optional
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from sqlmodel import Session, SQLModel, select
 
 from backend import services
-from backend.ai import predict, protect
+from backend.ai import predict, protect, speak
 from backend.database import create_db, get_session
 from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
                             WBSElement)
@@ -159,10 +159,66 @@ def run_protect(session: SessionDep):
     alerts = protect.run_protect(session)
     return {"alerts_created": len(alerts), "alerts": alerts}
 
+class AlertUpdate(SQLModel):
+    status: str                             # ACCEPTED or DISMISSED
 
+
+@app.patch("/alerts/{alert_id}", response_model=Alert)
+def update_alert(alert_id: int, body: AlertUpdate, session: SessionDep):
+    """The manager accepts or dismisses an AI alert."""
+    if body.status not in ("OPEN", "ACCEPTED", "DISMISSED"):
+        raise HTTPException(status_code=400, detail="status must be OPEN, ACCEPTED or DISMISSED")
+    alert = session.get(Alert, alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    alert.status = body.status
+    session.add(alert)
+    session.commit()
+    session.refresh(alert)
+    return alert
 @app.get("/alerts/{alert_id}", response_model=Alert)
 def get_alert(alert_id: int, session: SessionDep):
     alert = session.get(Alert, alert_id)
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
     return alert
+
+
+# ---------- AI: Speak (voice note -> daily log) ----------
+class SpeakText(SQLModel):
+    project_code: str
+    text: str                               # the note as text (any language)
+
+
+@app.post("/ai/speak/text", response_model=speak.LogDraft)
+def speak_text(body: SpeakText, session: SessionDep):
+    """Typed note in any language -> draft daily log (NOT saved yet)."""
+    try:
+        return speak.extract_log(session, body.text, body.project_code, source="TEXT")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.post("/ai/speak/voice", response_model=speak.LogDraft)
+async def speak_voice(session: SessionDep, project_code: str = Form(...), file: UploadFile = File(...)):
+    """Voice note (mp3, m4a, wav, ogg...) -> transcribe -> draft daily log (NOT saved yet)."""
+    audio = await file.read()
+    if len(audio) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Audio file is too big (max 20 MB).")
+    try:
+        text, language = speak.transcribe(audio, file.filename or "note.m4a")
+        return speak.extract_log(session, text, project_code, source="VOICE", language_hint=language)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Speech or AI error: {e}")
+
+
+@app.post("/ai/speak/confirm", response_model=list[DailyLog])
+def speak_confirm(draft: speak.LogDraft, session: SessionDep):
+    """The human checked the draft -> save it as daily logs."""
+    if not draft.entries:
+        raise HTTPException(status_code=400, detail="Nothing to save.")
+    return speak.save_draft(session, draft)

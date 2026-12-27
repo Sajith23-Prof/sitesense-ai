@@ -1,0 +1,10 @@
+[theme]
+base = "light"
+primaryColor = "#0F766E"              # teal: buttons, links, highlights
+backgroundColor = "#F6F8FB"           # light grey page
+secondaryBackgroundColor = "#FFFFFF"  # sidebar and inputs
+textColor = "#1E293B"                 # dark slate text
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"               # hide developer menu items

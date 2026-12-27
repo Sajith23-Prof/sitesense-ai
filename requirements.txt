@@ -8,3 +8,4 @@ pandas
 langchain
 langchain-groq
 groq
+python-multipart
