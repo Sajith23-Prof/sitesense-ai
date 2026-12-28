@@ -63,6 +63,8 @@ def machine_utilisation(session: Session, days: int = LOOKBACK_DAYS) -> list[dic
     result = []
     for code, s in stats.items():
         machine = session.get(Equipment, code)
+        if machine is None:                              # log for a machine that no longer exists
+            continue
         total = s["worked"] + s["idle"]
         result.append({
             "equipment_code": code,

@@ -18,49 +18,53 @@ from backend.database import engine
 from backend.models import (DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
                             WBSElement)
 
-random.seed(42)            # same "random" numbers every time -> same demo every time
-TODAY = date.today()
-
 
 def days_ago(n: int) -> date:
-    return TODAY - timedelta(days=n)
+    return date.today() - timedelta(days=n)
 
 
 def days_ahead(n: int) -> date:
-    return TODAY + timedelta(days=n)
+    return date.today() + timedelta(days=n)
 
 
 # ---------------------------------------------------------------- master data
-PROJECTS = [
-    Project(code="TWR-01", name="Al Noor Residential Tower (20 floors)", location="Al Reem Island, Abu Dhabi"),
-    Project(code="VIL-02", name="Saadiyat Villas Phase 2", location="Saadiyat Island, Abu Dhabi"),
-]
+# These are FUNCTIONS that build NEW objects every time.
+# (Re-using the same objects twice in one running server breaks the second reset.)
+def make_projects() -> list[Project]:
+    return [
+        Project(code="TWR-01", name="Al Noor Residential Tower (20 floors)", location="Al Reem Island, Abu Dhabi"),
+        Project(code="VIL-02", name="Saadiyat Villas Phase 2", location="Saadiyat Island, Abu Dhabi"),
+    ]
 
-WBS = [
-    WBSElement(code="TWR-01.01", project_code="TWR-01", description="Foundation", budget_aed=5_000_000),
-    WBSElement(code="TWR-01.02", project_code="TWR-01", description="Floors 1-10", budget_aed=18_000_000),
-    WBSElement(code="TWR-01.03", project_code="TWR-01", description="Floors 11-20", budget_aed=18_000_000),
-    WBSElement(code="TWR-01.04", project_code="TWR-01", description="MEP", budget_aed=6_000_000),
-    WBSElement(code="VIL-02.01", project_code="VIL-02", description="Infrastructure and earthworks", budget_aed=3_500_000),
-    WBSElement(code="VIL-02.02", project_code="VIL-02", description="Villa shells (Blocks A-C)", budget_aed=9_000_000),
-]
 
-EQUIPMENT = [
-    Equipment(code="CRN-07", name="Tower crane 12t", type="Tower crane", location="Saadiyat Villas",
-              status="ON_SITE", daily_rate_aed=2800, available_from=days_ahead(90)),
-    Equipment(code="CRN-09", name="Tower crane 10t", type="Tower crane", location="Al Noor Tower",
-              status="ON_SITE", daily_rate_aed=2500, available_from=days_ahead(60)),
-    Equipment(code="EXC-03", name="Excavator 30t", type="Excavator", location="Yard (Mussafah)",
-              status="MAINTENANCE", daily_rate_aed=1600, available_from=days_ahead(30)),
-    Equipment(code="EXC-05", name="Excavator 20t", type="Excavator", location="Al Noor Tower",
-              status="ON_SITE", daily_rate_aed=1400, available_from=days_ahead(25)),
-    Equipment(code="GEN-11", name="Generator 250kVA", type="Generator", location="Al Noor Tower",
-              status="ON_SITE", daily_rate_aed=450, available_from=days_ahead(60)),
-    Equipment(code="GEN-12", name="Generator 500kVA", type="Generator", location="Yard (Mussafah)",
-              status="AVAILABLE", daily_rate_aed=700, available_from=TODAY),
-    Equipment(code="PMP-02", name="Concrete pump 42m", type="Concrete pump", location="Yard (Mussafah)",
-              status="AVAILABLE", daily_rate_aed=1900, available_from=TODAY),
-]
+def make_wbs() -> list[WBSElement]:
+    return [
+        WBSElement(code="TWR-01.01", project_code="TWR-01", description="Foundation", budget_aed=5_000_000),
+        WBSElement(code="TWR-01.02", project_code="TWR-01", description="Floors 1-10", budget_aed=18_000_000),
+        WBSElement(code="TWR-01.03", project_code="TWR-01", description="Floors 11-20", budget_aed=18_000_000),
+        WBSElement(code="TWR-01.04", project_code="TWR-01", description="MEP", budget_aed=6_000_000),
+        WBSElement(code="VIL-02.01", project_code="VIL-02", description="Infrastructure and earthworks", budget_aed=3_500_000),
+        WBSElement(code="VIL-02.02", project_code="VIL-02", description="Villa shells (Blocks A-C)", budget_aed=9_000_000),
+    ]
+
+
+def make_equipment() -> list[Equipment]:
+    return [
+        Equipment(code="CRN-07", name="Tower crane 12t", type="Tower crane", location="Saadiyat Villas",
+                  status="ON_SITE", daily_rate_aed=2800, available_from=days_ahead(90)),
+        Equipment(code="CRN-09", name="Tower crane 10t", type="Tower crane", location="Al Noor Tower",
+                  status="ON_SITE", daily_rate_aed=2500, available_from=days_ahead(60)),
+        Equipment(code="EXC-03", name="Excavator 30t", type="Excavator", location="Yard (Mussafah)",
+                  status="MAINTENANCE", daily_rate_aed=1600, available_from=days_ahead(30)),
+        Equipment(code="EXC-05", name="Excavator 20t", type="Excavator", location="Al Noor Tower",
+                  status="ON_SITE", daily_rate_aed=1400, available_from=days_ahead(25)),
+        Equipment(code="GEN-11", name="Generator 250kVA", type="Generator", location="Al Noor Tower",
+                  status="ON_SITE", daily_rate_aed=450, available_from=days_ahead(60)),
+        Equipment(code="GEN-12", name="Generator 500kVA", type="Generator", location="Yard (Mussafah)",
+                  status="AVAILABLE", daily_rate_aed=700, available_from=date.today()),
+        Equipment(code="PMP-02", name="Concrete pump 42m", type="Concrete pump", location="Yard (Mussafah)",
+                  status="AVAILABLE", daily_rate_aed=1900, available_from=date.today()),
+    ]
 
 
 # ---------------------------------------------------------------- helpers
@@ -183,14 +187,16 @@ def add_daily_logs(session: Session) -> None:
 
 # ---------------------------------------------------------------- main
 def main() -> None:
+    random.seed(42)            # same "random" numbers every time -> same demo every time
     reset_database()
+    projects, wbs, equipment = make_projects(), make_wbs(), make_equipment()
     with Session(engine) as session:
-        session.add_all(PROJECTS + WBS + EQUIPMENT)
+        session.add_all(projects + wbs + equipment)
         add_requests(session)
         add_daily_logs(session)
         session.commit()                # commit = save everything permanently
     print("Sample data loaded:")
-    print(f"  {len(PROJECTS)} projects, {len(WBS)} WBS elements, {len(EQUIPMENT)} machines")
+    print(f"  {len(projects)} projects, {len(wbs)} WBS elements, {len(equipment)} machines")
     print("  5 resource requests, 14 days of daily logs (56 rows)")
 
 
