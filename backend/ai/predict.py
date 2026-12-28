@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from sqlmodel import Session, select
 
 from backend.ai.llm import ask_llm
+from backend.services import already_decided
 from backend.models import Alert, DailyLog, Equipment, Project, ResourceRequest
 
 IDLE_THRESHOLD_PCT = 30         # flag machines idle more than 30% of the time
@@ -116,6 +117,8 @@ def run_predict(session: Session) -> list[Alert]:
         if u["idle_pct"] < IDLE_THRESHOLD_PCT:
             continue
         machine = session.get(Equipment, u["equipment_code"])
+        if machine.status != "ON_SITE":
+            continue                                     # already moved or released: nothing to flag
         request = find_reallocation(session, machine, u["project_code"])
 
         alert = None
@@ -127,6 +130,8 @@ def run_predict(session: Session) -> list[Alert]:
             move_cost = MOVE_COST_AED.get(machine.type, 5000) * MOVES_PER_REALLOCATION
             saving = rental_avoided - move_cost              # NET saving
 
+            if saving > 0 and already_decided(session, "REALLOCATION", u["project_code"], machine.code):
+                continue                                     # the manager already decided on this
             if saving > 0:                                   # only suggest if it's worth it
                 target = session.get(Project, request.project_code)
                 facts = {**u, "other_project": target.name, "request_id": request.id,
@@ -145,10 +150,13 @@ def run_predict(session: Session) -> list[Alert]:
                               message=write_message(facts, fallback),
                               project_code=u["project_code"], equipment_code=machine.code,
                               estimated_impact_aed=saving,
+                              related_request_id=request.id,
                               evidence=f"Idle {u['hours_idle']}h of {u['hours_worked'] + u['hours_idle']}h "
                                        f"over {u['days_logged']} days; open request #{request.id}; "
                                        f"rental avoided {rental_avoided:,} - transport {move_cost:,} = {saving:,} AED")
 
+        if alert is None and already_decided(session, "IDLE_COST", u["project_code"], machine.code):
+            continue                                         # the manager already decided on this
         if alert is None:
             # No worthwhile move: report the idle cost, with an action decided by Python
             action = recommended_action(u)

@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from sqlmodel import Session, select
 
 from backend.ai.llm import ask_llm
+from backend.services import already_decided
 from backend.models import Alert, DailyLog, Equipment, Project
 
 MIN_IDLE_HOURS = 2              # ignore short normal waits
@@ -162,8 +163,11 @@ def run_protect(session: Session) -> list[Alert]:
         if ev["voice_notes"]:
             evidence += " | Voice notes: " + " ; ".join(ev["voice_notes"])
 
+        machines = ", ".join(ev["machines"])
         if result["responsible"] == "CLIENT":
             deadline = ev["first_date"] + timedelta(days=NOTICE_PERIOD_DAYS)
+            if already_decided(session, "CLAIM_RISK", ev["project_code"], machines, deadline):
+                continue                    # the manager already decided on this
             days_left = (deadline - date.today()).days
             alert = Alert(
                 type="CLAIM_RISK",
@@ -181,6 +185,8 @@ def run_protect(session: Session) -> list[Alert]:
                 evidence=evidence,
                 draft_notice=draft_notice(ev, project.name))
         elif result["responsible"] == "SUPPLIER":
+            if already_decided(session, "SUPPLIER_DELAY", ev["project_code"], machines):
+                continue                    # the manager already decided on this
             alert = Alert(
                 type="SUPPLIER_DELAY",
                 severity="MEDIUM",

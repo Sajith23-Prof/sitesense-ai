@@ -111,5 +111,7 @@ class Alert(SQLModel, table=True):
     deadline: Optional[date] = None              # e.g. claim notice deadline
     evidence: str = ""                           # log IDs / facts that support the alert
     draft_notice: str = ""                       # Protect: draft notice letter for the QS to review
+    related_request_id: Optional[int] = None     # e.g. the request a reallocation would serve
+    action_result: str = ""                      # what the system did when the manager accepted
     status: str = "OPEN"                         # OPEN / ACCEPTED / DISMISSED
     created_at: datetime = Field(default_factory=utc_now)

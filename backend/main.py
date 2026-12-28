@@ -159,6 +159,7 @@ def run_protect(session: SessionDep):
     alerts = protect.run_protect(session)
     return {"alerts_created": len(alerts), "alerts": alerts}
 
+
 class AlertUpdate(SQLModel):
     status: str                             # ACCEPTED or DISMISSED
 
@@ -176,6 +177,20 @@ def update_alert(alert_id: int, body: AlertUpdate, session: SessionDep):
     session.commit()
     session.refresh(alert)
     return alert
+
+
+@app.post("/alerts/{alert_id}/accept", response_model=Alert)
+def accept_alert(alert_id: int, session: SessionDep):
+    """Smart Accept: the manager approves an AI alert and the system does the matching action."""
+    alert = session.get(Alert, alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    try:
+        return services.accept_alert(session, alert)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.get("/alerts/{alert_id}", response_model=Alert)
 def get_alert(alert_id: int, session: SessionDep):
     alert = session.get(Alert, alert_id)
@@ -222,7 +237,6 @@ def speak_confirm(draft: speak.LogDraft, session: SessionDep):
     if not draft.entries:
         raise HTTPException(status_code=400, detail="Nothing to save.")
     return speak.save_draft(session, draft)
-
 
 
 # ---------- SAP S/4HANA ----------

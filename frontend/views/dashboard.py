@@ -47,6 +47,10 @@ with c4:
 
 st.write("")
 
+# ---------- result of the last Accept ----------
+if st.session_state.get("last_action"):
+    st.success("✅ Done: " + st.session_state.pop("last_action"))
+
 # ---------- alerts ----------
 st.subheader("What needs your attention")
 if not alerts:
@@ -63,8 +67,27 @@ for alert in sorted(alerts, key=lambda a: order.get(a["severity"], 3)):
                 st.markdown("**Draft notice letter** (review before sending):")
                 st.code(alert["draft_notice"], language=None, wrap_lines=True)
     if accept.button("✅ Accept", key=f"accept-{alert['id']}", width="stretch"):
-        api.patch(f"/alerts/{alert['id']}", {"status": "ACCEPTED"})
-        st.rerun()
+        try:
+            done = api.post(f"/alerts/{alert['id']}/accept")
+            st.session_state["last_action"] = done["action_result"]
+            st.rerun()
+        except api.ApiError as e:
+            st.error(str(e))
     if dismiss.button("✖ Dismiss", key=f"dismiss-{alert['id']}", width="stretch"):
         api.patch(f"/alerts/{alert['id']}", {"status": "DISMISSED"})
         st.rerun()
+
+
+# ---------- decisions already taken (audit trail) ----------
+try:
+    accepted = api.get("/alerts", status="ACCEPTED")
+except api.ApiError:
+    accepted = []
+if accepted:
+    st.divider()
+    st.subheader("Decisions taken")
+    st.caption("Every accepted AI suggestion and what the system did. This is the audit trail.")
+    for alert in accepted:
+        with st.container(border=True):
+            st.markdown(f"**{alert['title']}**")
+            st.caption(f"✅ {alert['action_result']}")
