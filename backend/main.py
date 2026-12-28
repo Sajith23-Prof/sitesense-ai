@@ -11,9 +11,9 @@ from typing import Annotated, Optional
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from sqlmodel import Session, SQLModel, select
 
-from backend import s4_client, services
+from backend import s4_client, seed, services
 from backend.ai import predict, protect, speak
-from backend.database import create_db, get_session
+from backend.database import create_db, get_session, is_empty
 from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
                             WBSElement)
 
@@ -21,6 +21,8 @@ from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, R
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     create_db()                     # make sure tables exist when the server starts
+    if is_empty():                  # a fresh server (e.g. on Render) starts with no data
+        seed.main()
     yield
 
 
@@ -53,6 +55,13 @@ class AdvanceBody(SQLModel):
 @app.get("/")
 def home():
     return {"app": "SiteSense AI", "status": "running", "docs": "/docs"}
+
+
+@app.post("/demo/reset")
+def reset_demo():
+    """Put the demo data back to the start (fresh dates, no alerts). Sample data only."""
+    seed.main()
+    return {"status": "reset", "message": "Demo data reloaded"}
 
 
 # ---------- projects & WBS ----------

@@ -5,8 +5,20 @@ Every page uses these functions, so the backend address lives in ONE place.
 import os
 
 import requests
+import streamlit as st
 
-API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
+
+def _backend_url() -> str:
+    """Online: from Streamlit secrets. On your computer: from the environment or localhost."""
+    try:
+        if "API_URL" in st.secrets:
+            return str(st.secrets["API_URL"]).rstrip("/")
+    except Exception:                       # no secrets file on your computer: that's fine
+        pass
+    return os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
+API_URL = _backend_url()
 
 
 class ApiError(Exception):
@@ -17,9 +29,9 @@ def _call(method: str, path: str, timeout: int = 30, **kwargs):
     try:
         response = requests.request(method, f"{API_URL}{path}", timeout=timeout, **kwargs)
     except requests.ConnectionError:
-        raise ApiError("Cannot reach the backend. Is uvicorn running on port 8000?")
+        raise ApiError("Cannot reach the backend. Is it running? (Online, it may be waking up: wait a minute.)")
     except requests.Timeout:
-        raise ApiError("The backend took too long to answer. Please try again.")
+        raise ApiError("The backend took too long to answer. It may be waking up: please try again.")
     if response.status_code >= 400:
         try:
             detail = response.json().get("detail", response.text)

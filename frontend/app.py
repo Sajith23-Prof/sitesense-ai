@@ -24,4 +24,14 @@ st.navigation(pages).run()
 
 with st.sidebar:
     st.divider()
+    if st.button("↺ Reset demo data", width="stretch",
+                 help="Reload the sample projects, machines and logs with fresh dates"):
+        import api
+        try:
+            api.post("/demo/reset", timeout=60)
+            st.session_state.clear()
+            st.toast("Demo data reloaded", icon="✅")
+            st.rerun()
+        except api.ApiError as e:
+            st.error(str(e))
     st.caption("Demo by Mohamed Sajith · sample data is fictional")
