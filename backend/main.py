@@ -11,7 +11,7 @@ from typing import Annotated, Optional
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from sqlmodel import Session, SQLModel, select
 
-from backend import services
+from backend import s4_client, services
 from backend.ai import predict, protect, speak
 from backend.database import create_db, get_session
 from backend.models import (Alert, DailyLog, Equipment, Project, RequestEvent, ResourceRequest,
@@ -222,3 +222,46 @@ def speak_confirm(draft: speak.LogDraft, session: SessionDep):
     if not draft.entries:
         raise HTTPException(status_code=400, detail="Nothing to save.")
     return speak.save_draft(session, draft)
+
+
+
+# ---------- SAP S/4HANA ----------
+@app.get("/s4/status")
+def s4_status():
+    """LIVE (SAP sandbox) or DEMO (sample data)."""
+    return s4_client.status()
+
+
+@app.get("/s4/purchase-orders")
+def s4_purchase_orders(supplier: Optional[str] = None, top: int = 20):
+    return s4_client.purchase_orders(supplier, top)
+
+
+@app.get("/s4/purchase-orders/{purchase_order}/items")
+def s4_purchase_order_items(purchase_order: str):
+    return s4_client.purchase_order_items(purchase_order)
+
+
+@app.get("/s4/suppliers")
+def s4_suppliers(search: Optional[str] = None, top: int = 20):
+    return s4_client.suppliers(search, top)
+
+
+@app.post("/requests/{request_id}/send-to-s4")
+def send_to_s4(request_id: int, session: SessionDep):
+    """Material request -> purchase requisition for SAP S/4HANA, charged to the WBS."""
+    req = session.get(ResourceRequest, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if req.resource_type == "Equipment":
+        raise HTTPException(status_code=400, detail="Equipment comes from our fleet. Only materials go to SAP purchasing.")
+    if req.status != "AVAILABILITY_CHECKED":
+        raise HTTPException(status_code=400, detail=f"Request must be at AVAILABILITY_CHECKED (now {req.status}).")
+    result = s4_client.create_purchase_requisition(req)
+    req = services.advance_request(session, req, note=f"Purchase requisition {result['reference']} "
+                                                      f"prepared for SAP S/4HANA (WBS {req.wbs_code})")
+    req.s4_reference = result["reference"]
+    session.add(req)
+    session.commit()
+    session.refresh(req)
+    return {"request": req, "s4": result}

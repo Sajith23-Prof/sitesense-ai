@@ -103,17 +103,29 @@ with list_col:
                     st.warning("No machine of this type is free on the start date. "
                                "Options: external hire via SAP purchasing, or check the Dashboard "
                                "for an idle machine the AI suggests moving.")
+            elif req["status"] == "AVAILABILITY_CHECKED":
+                st.info("Materials are bought through SAP S/4HANA purchasing, charged to the WBS.")
+                if st.button("Send to SAP S/4HANA (purchase requisition)", type="primary"):
+                    st.session_state["s4_result"] = api.post(f"/requests/{request_id}/send-to-s4")["s4"]
+                    st.rerun()
             elif req["status"] != "CLOSED":
                 next_step = STEPS[step + 1]
-                label = ("Send to SAP purchasing (reserve)" if req["resource_type"] != "Equipment"
-                         and next_step == "RESERVED" else f"Move to: {LABELS[next_step]}")
-                if st.button(label, type="primary"):
+                if st.button(f"Move to: {LABELS[next_step]}", type="primary"):
                     api.post(f"/requests/{request_id}/advance", json={})
                     st.rerun()
             else:
                 st.success("This request is closed.")
         except api.ApiError as e:
             st.error(str(e))
+
+        if req.get("s4_reference"):
+            st.markdown(f"**SAP reference:** `{req['s4_reference']}`")
+        s4_result = st.session_state.get("s4_result")
+        if s4_result and s4_result["reference"] == req.get("s4_reference"):
+            with st.expander("What was prepared for SAP S/4HANA", expanded=True):
+                st.caption(f"{s4_result['method']} {s4_result['url']}")
+                st.json(s4_result["payload"])
+                st.caption(s4_result["note"])
 
         st.markdown("**Timeline**")
         for ev in events:

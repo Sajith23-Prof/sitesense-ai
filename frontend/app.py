@@ -18,6 +18,7 @@ pages = [
     st.Page("views/dashboard.py", title="Dashboard", icon="🏠", default=True),
     st.Page("views/request_flow.py", title="Resource requests", icon="📋"),
     st.Page("views/speak_page.py", title="Speak (voice log)", icon="🎙️"),
+    st.Page("views/sap_page.py", title="SAP S/4HANA", icon="🔗"),
 ]
 st.navigation(pages).run()
 
