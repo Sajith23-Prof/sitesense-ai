@@ -5,9 +5,11 @@ Run from the sitesense-ai folder (backend must be running too):
 """
 import streamlit as st
 
+from local_backend import maybe_start_backend
 from ui import load_css
 
 st.set_page_config(page_title="SiteSense AI", page_icon="🏗️", layout="wide")
+maybe_start_backend()               # online (Streamlit Cloud): run the backend inside this app
 load_css()
 
 with st.sidebar:
